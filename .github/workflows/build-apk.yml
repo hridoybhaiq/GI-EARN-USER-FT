@@ -1,5 +1,5 @@
 
-name: GI EARN USER APK Auto Build
+name: GI EARN USER APK Build
 
 on:
   push:
@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   build:
-    name: Build User APK
     runs-on: ubuntu-latest
 
     env:
@@ -28,62 +27,43 @@ jobs:
           distribution: temurin
           java-version: '23'
 
-      - name: Configure Android SDK
-        run: |
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Setup Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Extract Uploaded ZIP Files
+      - name: Extract ZIP
         run: |
           mkdir -p _build_src
-          found=0
-
-          while IFS= read -r -d '' archive; do
-            echo "Extracting: $archive"
-            unzip -oq "$archive" -d _build_src
-            found=1
-          done < <(find . -type f -name "*.zip" \
-            -not -path "./_build_src/*" \
-            -not -path "./.git/*" -print0)
-
-          echo "ZIP extraction completed."
+          find . -maxdepth 2 -type f -name '*.zip' \
+            -not -path './.git/*' \
+            -exec unzip -oq {} -d _build_src \;
 
       - name: Find Android Project
         run: |
-          PROJECT=$(find . -type f -name gradlew \
-            -not -path "./.git/*" \
-            -not -path "./_build_src/*" \
-            -print -quit)
+          PROJECT=$(find _build_src -type f -name settings.gradle \
+            -o -name settings.gradle.kts | head -n 1)
 
           if [ -z "$PROJECT" ]; then
-            PROJECT=$(find _build_src -type f -name gradlew \
-              -print -quit)
-          fi
-
-          if [ -z "$PROJECT" ]; then
-            echo "ERROR: Android Gradle project or gradlew not found."
-            echo "Repository files:"
-            find . -maxdepth 4 -type f | head -200
+            echo "Android settings.gradle not found"
+            find _build_src -maxdepth 4 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          echo "Found: $PROJECT_DIR"
 
       - name: Build User APK
         run: |
           cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug --stacktrace
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Collect APK
         run: |
           mkdir -p apk-output
-          find "$PROJECT_DIR" -type f -name "*.apk" \
-            -path "*/build/outputs/apk/*" \
+          find "$PROJECT_DIR" -type f -name '*.apk' \
             -exec cp {} apk-output/ \;
-
           test -n "$(find apk-output -name '*.apk' -print -quit)"
 
       - name: Upload User APK
